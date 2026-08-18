@@ -149,7 +149,10 @@ const AdminProjectManagement = () => {
       }
     } catch (error) {
       console.error('Error saving project:', error);
-      const errorMessage = error.response?.data?.message || error.response?.data?.error || 'Failed to save project';
+      const errorMessage = error.response?.data?.message || 
+        (Array.isArray(error.response?.data?.errors) ? error.response.data.errors.join(', ') : null) || 
+        error.response?.data?.error || 
+        'Failed to save project';
       setError(errorMessage);
       throw error;
     }

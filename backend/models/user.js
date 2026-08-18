@@ -6,7 +6,7 @@ const userSchema = new mongoose.Schema({
   password: { type: String, required: true },
   phone: { type: String, required: true },
   role: { type: String, enum: ['Client', 'Admin'], default: 'Client' }, // Added role
-  projects: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Project' }],
+  projects: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Project' }], default: [] },
 }, {
   timestamps: true,
 });

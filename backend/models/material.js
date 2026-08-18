@@ -60,12 +60,19 @@ const materialSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Calculate totalCost before saving
-materialSchema.pre('save', function(next) {
-  if (this.recordType === 'purchase' && this.unitPrice && this.quantity) {
-    this.totalCost = this.unitPrice * this.quantity;
+// Calculate totalCost before validate and save
+materialSchema.pre('validate', function(next) {
+  if (this.recordType === 'purchase' && this.unitPrice !== undefined && this.quantity !== undefined) {
+    this.totalCost = Number(this.unitPrice) * Number(this.quantity);
   }
   next();
 });
 
-module.exports = mongoose.model('Material', materialSchema);
+materialSchema.pre('save', function(next) {
+  if (this.recordType === 'purchase' && this.unitPrice !== undefined && this.quantity !== undefined) {
+    this.totalCost = Number(this.unitPrice) * Number(this.quantity);
+  }
+  next();
+});
+
+module.exports = mongoose.model('Material', materialSchema);

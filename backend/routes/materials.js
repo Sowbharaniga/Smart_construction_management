@@ -50,7 +50,40 @@ router.get('/project/:projectId', async (req, res) => {
   }
 });
 
+// Alias: Get all material records for a project via /:projectId
+router.get('/:projectId', async (req, res, next) => {
+  // If param is 'usage' or 'purchase' or 'test', skip to next route
+  if (['usage', 'purchase', 'test'].includes(req.params.projectId)) {
+    return next();
+  }
+  try {
+    console.log('📥 Fetching material records via /:projectId for project:', req.params.projectId);
+    const materialRecords = await Material.find({ projectId: req.params.projectId })
+      .sort({ date: -1, createdAt: -1 });
+    
+    const usageRecords = materialRecords.filter(record => record.recordType === 'usage');
+    const purchaseRecords = materialRecords.filter(record => record.recordType === 'purchase');
+    const totalMaterialCost = purchaseRecords.reduce((sum, record) => sum + (record.totalCost || 0), 0);
+    
+    return res.json({
+      success: true,
+      materialRecords,
+      usageRecords,
+      purchaseRecords,
+      totalMaterialCost
+    });
+  } catch (error) {
+    console.error('❌ Error fetching material records:', error);
+    return res.status(500).json({ 
+      success: false,
+      message: 'Server error while fetching material records',
+      error: error.message
+    });
+  }
+});
+
 // Create new material usage record
+
 router.post('/usage', async (req, res) => {
   try {
     console.log('📥 Received material usage data:', req.body);

@@ -2,12 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Plus, Edit, Trash, Save, X, Calendar, ChevronDown, ChevronUp, Loader } from 'lucide-react';
 import Sidebar from './Sidebar';
+import { URL } from '../../../url';
 
 const AdminLaborManagement = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  
-  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
   const [laborRecords, setLaborRecords] = useState([]);
   const [totalLaborCost, setTotalLaborCost] = useState(0);
@@ -33,25 +32,36 @@ const AdminLaborManagement = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  const parseJsonResponse = async (response) => {
+    const contentType = response.headers.get('content-type');
+    if (contentType && contentType.includes('application/json')) {
+      return await response.json();
+    }
+    const text = await response.text();
+    const isHtml = text.trim().startsWith('<!DOCTYPE') || text.trim().startsWith('<html') || text.includes('<body');
+    const cleanMsg = isHtml 
+      ? `Server returned HTML (${response.status}). Ensure the backend server is running on port 3001.` 
+      : text.slice(0, 150) || `HTTP error ${response.status}`;
+    throw new Error(cleanMsg);
+  };
+
+
   // Fetch labor records from backend
   const fetchLaborRecords = async () => {
     try {
       setLoading(true);
       setError('');
       
-      const response = await fetch(`${API_URL}/labor/project/${id}`, {
+      const response = await fetch(`${URL}/labor/project/${id}`, {
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token') || ''}`
         },
       });
       
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
+      const data = await parseJsonResponse(response);
       
-      const data = await response.json();
-      
-      if (data.success) {
+      if (response.ok && data.success) {
         setLaborRecords(data.laborRecords || []);
         setTotalLaborCost(data.totalLaborCost || 0);
       } else {
@@ -112,15 +122,16 @@ const AdminLaborManagement = () => {
         description: formData.description,
       };
 
-      const response = await fetch(`${API_URL}/labor`, {
+      const response = await fetch(`${URL}/labor`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token') || ''}`
         },
         body: JSON.stringify(recordData),
       });
 
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
 
       if (!response.ok || !data.success) {
         throw new Error(data.message || 'Failed to add labor record');
@@ -153,15 +164,16 @@ const AdminLaborManagement = () => {
         description: formData.description,
       };
 
-      const response = await fetch(`${API_URL}/labor/${editingId}`, {
+      const response = await fetch(`${URL}/labor/${editingId}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token') || ''}`
         },
         body: JSON.stringify(updatedData),
       });
 
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
 
       if (!response.ok || !data.success) {
         throw new Error(data.message || 'Failed to update labor record');
@@ -191,11 +203,14 @@ const AdminLaborManagement = () => {
       setLoading(true);
       setError('');
 
-      const response = await fetch(`${API_URL}/labor/${laborId}`, {
+      const response = await fetch(`${URL}/labor/${laborId}`, {
         method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token') || ''}`
+        }
       });
 
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
 
       if (!response.ok || !data.success) {
         throw new Error(data.message || 'Failed to delete labor record');

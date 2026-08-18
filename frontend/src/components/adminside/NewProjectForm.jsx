@@ -180,7 +180,8 @@ const NewProjectForm = ({ onClose, onSave, editProjectId }) => {
       }
     } catch (error) {
       console.error('Error in form submission:', error);
-      setError('Failed to save project: ' + (error.response?.data?.message || error.message));
+      const serverMsg = error.response?.data?.message || (Array.isArray(error.response?.data?.errors) ? error.response.data.errors.join(', ') : null);
+      setError(serverMsg || error.message || 'Failed to save project');
     } finally {
       setSaving(false);
     }
@@ -199,11 +200,11 @@ const NewProjectForm = ({ onClose, onSave, editProjectId }) => {
       }
     });
 
-    if (response.data.success) {
+    if (response.status === 200 || response.status === 201 || response.data?.success) {
       alert(editProjectId ? 'Project updated successfully!' : 'Project created successfully!');
       onClose();
     } else {
-      throw new Error(response.data.message || 'Failed to save project');
+      throw new Error(response.data?.message || 'Failed to save project');
     }
   };
 

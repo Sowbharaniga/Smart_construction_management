@@ -39,20 +39,19 @@ const laborSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Calculate total wage before saving - FIXED VERSION
-laborSchema.pre('save', function(next) {
-  if (this.isModified('rate') || this.isModified('numberOfWorkers')) {
-    this.totalWage = this.rate * this.numberOfWorkers;
-  }
-  next();
-});
-
-// Also calculate on new documents
+// Calculate total wage before validate and save
 laborSchema.pre('validate', function(next) {
-  if (this.isNew) {
-    this.totalWage = this.rate * this.numberOfWorkers;
+  if (this.rate !== undefined && this.numberOfWorkers !== undefined) {
+    this.totalWage = Number(this.rate) * Number(this.numberOfWorkers);
   }
   next();
 });
 
-module.exports = mongoose.model('Labor', laborSchema);
+laborSchema.pre('save', function(next) {
+  if (this.rate !== undefined && this.numberOfWorkers !== undefined) {
+    this.totalWage = Number(this.rate) * Number(this.numberOfWorkers);
+  }
+  next();
+});
+
+module.exports = mongoose.model('Labor', laborSchema);

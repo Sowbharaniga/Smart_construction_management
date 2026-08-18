@@ -1,4 +1,5 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const User = require('../models/user');
 const Project = require('../models/project');
 const Labor = require("../models/labor");
@@ -16,6 +17,14 @@ router.post('/', authenticateToken, upload.single('projectImage'), async (req, r
     console.log('Received project creation request');
     console.log('Request body:', req.body);
     console.log('File:', req.file);
+
+    // Check if MongoDB connection is active
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        message: 'Database connection unavailable. Please make sure your local MongoDB service (mongod) is running on port 27017.',
+        error: 'MongoDB disconnected'
+      });
+    }
 
     const {
       projectName,
@@ -37,12 +46,34 @@ router.post('/', authenticateToken, upload.single('projectImage'), async (req, r
       });
     }
 
-    // Find client by email
-    const client = await User.findOne({ email });
+    const cleanEmail = email.trim();
+
+    // Find client by email (case-insensitive) or auto-create client account if new
+    let client = await User.findOne({ 
+      email: { $regex: new RegExp('^' + cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i') } 
+    });
+    
     if (!client) {
-      return res.status(404).json({ 
-        message: 'Client not found with this email',
-        email: email
+      console.log(`Client with email '${cleanEmail}' not found. Auto-creating client user account...`);
+      const defaultPassword = await require('bcryptjs').hash('Client123!', 10);
+      client = new User({
+        name: cleanEmail.split('@')[0],
+        email: cleanEmail.toLowerCase(),
+        password: defaultPassword,
+        phone: '0000000000',
+        role: 'Client',
+        projects: []
+      });
+      await client.save();
+      console.log(`Auto-created client user account successfully: ${client._id}`);
+    }
+
+    // Validate dates
+    const parsedStartDate = new Date(startingDate);
+    const parsedDeadline = new Date(deadline);
+    if (isNaN(parsedStartDate.getTime()) || isNaN(parsedDeadline.getTime())) {
+      return res.status(400).json({
+        message: 'Invalid starting date or deadline format'
       });
     }
 
@@ -52,24 +83,28 @@ router.post('/', authenticateToken, upload.single('projectImage'), async (req, r
       console.log('Image saved at:', imageUrl);
     }
 
-    // Parse divisions if provided
+    // Safely parse divisions
     let divisionsArray = [];
-    try {
-      divisionsArray = divisions ? JSON.parse(divisions) : [];
-    } catch (parseError) {
-      console.warn('Failed to parse divisions, using empty array:', parseError);
-      divisionsArray = [];
+    if (Array.isArray(divisions)) {
+      divisionsArray = divisions;
+    } else if (typeof divisions === 'string') {
+      try {
+        divisionsArray = JSON.parse(divisions);
+      } catch (parseError) {
+        console.warn('Failed to JSON parse divisions, attempting string split:', parseError);
+        divisionsArray = divisions.split(',').map(s => s.trim()).filter(Boolean);
+      }
     }
 
     // Create new project
     const newProject = new Project({
-      projectName: projectName.trim(),
-      location: location.trim(),
-      cost: parseFloat(cost),
-      startingDate: new Date(startingDate),
-      deadline: new Date(deadline),
-      totalLandArea: totalLandArea.trim(),
-      typeOfConstruction: typeOfConstruction.trim(),
+      projectName: String(projectName).trim(),
+      location: String(location).trim(),
+      cost: String(cost).trim(),
+      startingDate: parsedStartDate,
+      deadline: parsedDeadline,
+      totalLandArea: String(totalLandArea).trim(),
+      typeOfConstruction: String(typeOfConstruction).trim(),
       divisions: divisionsArray,
       clientId: client._id,
       imageUrl,
@@ -79,11 +114,15 @@ router.post('/', authenticateToken, upload.single('projectImage'), async (req, r
     const savedProject = await newProject.save();
     console.log('Project saved successfully:', savedProject._id);
 
-    // Add project to client's projects array
+    // Safely add project to client's projects array
+    if (!Array.isArray(client.projects)) {
+      client.projects = [];
+    }
     client.projects.push(savedProject._id);
     await client.save();
 
     res.status(201).json({ 
+      success: true,
       message: 'Project created successfully', 
       project: savedProject 
     });
@@ -95,7 +134,7 @@ router.post('/', authenticateToken, upload.single('projectImage'), async (req, r
     if (error.name === 'ValidationError') {
       const errors = Object.values(error.errors).map(err => err.message);
       return res.status(400).json({ 
-        message: 'Validation failed', 
+        message: 'Validation failed: ' + errors.join(', '), 
         errors: errors 
       });
     }
@@ -107,7 +146,7 @@ router.post('/', authenticateToken, upload.single('projectImage'), async (req, r
     }
 
     res.status(500).json({ 
-      message: 'Server error while creating project', 
+      message: 'Server error while creating project: ' + error.message, 
       error: error.message 
     });
   }
@@ -135,8 +174,8 @@ router.get('/client/projects', authenticateToken, async (req, res) => {
   try {
     const { clientId } = req.query;
 
-    if (!clientId) {
-      return res.status(400).json({ message: 'Client ID is required' });
+    if (!clientId || !clientId.match(/^[0-9a-fA-F]{24}$/)) {
+      return res.status(200).json({ projects: [], totalUnviewed: 0 });
     }
 
     const projects = await Project.find({ clientId })
@@ -240,6 +279,107 @@ router.get('/:id', authenticateToken, async (req, res) => {
     });
   }
 });
+
+// Get Labor records for a project via project route
+router.get('/:id/labor', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!id || !id.match(/^[0-9a-fA-F]{24}$/)) {
+      return res.status(400).json({ success: false, message: 'Invalid project ID format' });
+    }
+
+    const laborRecords = await Labor.find({ projectId: id }).sort({ date: -1, createdAt: -1 });
+    const totalLaborCost = laborRecords.reduce((sum, record) => sum + record.totalWage, 0);
+
+    res.status(200).json({
+      success: true,
+      laborRecords,
+      totalLaborCost
+    });
+  } catch (error) {
+    console.error('Error fetching project labor records:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while fetching labor records',
+      error: error.message
+    });
+  }
+});
+
+// Create Labor record for a project via project route
+router.post('/:id/labor', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { laborType, numberOfWorkers, date, rate, description } = req.body;
+
+    if (!id || !id.match(/^[0-9a-fA-F]{24}$/)) {
+      return res.status(400).json({ success: false, message: 'Invalid project ID format' });
+    }
+
+    if (!laborType || !numberOfWorkers || !date || !rate) {
+      return res.status(400).json({
+        success: false,
+        message: 'All fields are required: laborType, numberOfWorkers, date, rate'
+      });
+    }
+
+    const labor = new Labor({
+      projectId: id,
+      laborType,
+      numberOfWorkers: parseInt(numberOfWorkers),
+      date: new Date(date),
+      rate: parseInt(rate),
+      description: description || ''
+    });
+
+    const savedLabor = await labor.save();
+
+    res.status(201).json({
+      success: true,
+      message: 'Labor record created successfully',
+      labor: savedLabor
+    });
+  } catch (error) {
+    console.error('Error creating project labor record:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while creating labor record',
+      error: error.message
+    });
+  }
+});
+
+// Get Material records for a project via project route
+router.get('/:id/materials', authenticateToken, async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id || !id.match(/^[0-9a-fA-F]{24}$/)) {
+      return res.status(400).json({ success: false, message: 'Invalid project ID format' });
+    }
+    const materialRecords = await Material.find({ projectId: id }).sort({ date: -1, createdAt: -1 });
+    const usageRecords = materialRecords.filter(record => record.recordType === 'usage');
+    const purchaseRecords = materialRecords.filter(record => record.recordType === 'purchase');
+    const totalMaterialCost = purchaseRecords.reduce((sum, record) => sum + (record.totalCost || 0), 0);
+
+    res.status(200).json({
+      success: true,
+      materialRecords,
+      usageRecords,
+      purchaseRecords,
+      totalMaterialCost
+    });
+  } catch (error) {
+    console.error('Error fetching project material records:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Server error while fetching material records',
+      error: error.message
+    });
+  }
+});
+
+
 
 // Update Project Status - FIXED VERSION
 // Update Project Status - ENHANCED DEBUG VERSION

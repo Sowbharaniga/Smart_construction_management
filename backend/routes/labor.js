@@ -39,7 +39,33 @@ router.get('/project/:projectId', async (req, res) => {
   }
 });
 
+// Alias: Get all labor records for a project via /:projectId
+router.get('/:projectId', async (req, res, next) => {
+  if (!req.params.projectId.match(/^[0-9a-fA-F]{24}$/)) {
+    return next();
+  }
+  try {
+    console.log('📥 Fetching labor records via /:projectId for project:', req.params.projectId);
+    const laborRecords = await Labor.find({ projectId: req.params.projectId })
+      .sort({ date: -1, createdAt: -1 });
+    const totalLaborCost = laborRecords.reduce((sum, record) => sum + (record.totalWage || 0), 0);
+    return res.json({
+      success: true,
+      laborRecords,
+      totalLaborCost
+    });
+  } catch (error) {
+    console.error('❌ Error fetching labor records:', error);
+    return res.status(500).json({ 
+      success: false,
+      message: 'Server error while fetching labor records',
+      error: error.message
+    });
+  }
+});
+
 // Create new labor record
+
 router.post('/', async (req, res) => {
   try {
     console.log('📥 Received labor record data:', req.body);

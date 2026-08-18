@@ -44,7 +44,7 @@ const ClientLaborManagement = () => {
         console.log('Current user:', user);
 
         // Construct the full URL
-        const fullUrl = `${URL}/api/projects/${id}/labor`;
+        const fullUrl = `${URL}/projects/${id}/labor`;
         console.log('Making API request to:', fullUrl);
         
         const response = await axios.get(fullUrl, {

@@ -381,13 +381,19 @@ const fetchRealProgressData = async (projectData, token) => {
           headers: { Authorization: `Bearer ${token}` },
         });
         
-        if (laborResponse.data && Array.isArray(laborResponse.data)) {
-          const totalLabor = laborResponse.data.reduce((sum, record) => sum + (record.totalCost || record.totalWage || 0), 0);
-          setLaborCost(totalLabor);
+        if (laborResponse.data) {
+          if (typeof laborResponse.data.totalLaborCost === 'number') {
+            setLaborCost(laborResponse.data.totalLaborCost);
+          } else if (Array.isArray(laborResponse.data.laborRecords)) {
+            const totalLabor = laborResponse.data.laborRecords.reduce((sum, record) => sum + (record.totalWage || 0), 0);
+            setLaborCost(totalLabor);
+          } else if (Array.isArray(laborResponse.data)) {
+            const totalLabor = laborResponse.data.reduce((sum, record) => sum + (record.totalCost || record.totalWage || 0), 0);
+            setLaborCost(totalLabor);
+          }
         }
       } catch (laborError) {
-        console.warn('Labor endpoint not available, using demo labor data:', laborError.message);
-        setLaborCost(5000000);
+        console.warn('Labor endpoint error:', laborError.message);
       }
     };
 

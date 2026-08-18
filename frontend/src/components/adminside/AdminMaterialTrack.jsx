@@ -2,12 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Plus, Edit, Trash, Save, X, Calendar, ChevronDown, ChevronUp, Loader } from 'lucide-react';
 import Sidebar from './Sidebar';
+import { URL } from '../../../url';
 
 const AdminMaterialTrack = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   
-  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+  const API_URL = URL;
+
 
   const [materialRecords, setMaterialRecords] = useState([]);
   const [totalMaterialCost, setTotalMaterialCost] = useState(0);
@@ -40,53 +42,55 @@ const AdminMaterialTrack = () => {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
+  const parseJsonResponse = async (response) => {
+    const contentType = response.headers.get('content-type');
+    if (contentType && contentType.includes('application/json')) {
+      return await response.json();
+    }
+    const text = await response.text();
+    const isHtml = text.trim().startsWith('<!DOCTYPE') || text.trim().startsWith('<html') || text.includes('<body');
+    const cleanMsg = isHtml 
+      ? `Server returned HTML (${response.status}). Ensure backend is running on port 3001.` 
+      : text.slice(0, 150) || `HTTP error ${response.status}`;
+    throw new Error(cleanMsg);
+  };
+
   // Fetch material records from backend
   const fetchMaterialRecords = async () => {
-  try {
-    setLoading(true);
-    setError('');
-    
-    const url = `${API_URL}/materials/project/${id}`;
-    console.log('🔄 Frontend: Fetching from URL:', url);
-    
-    const response = await fetch(url, {
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    });
-    
-    console.log('📨 Frontend: Response status:', response.status);
-    
-    if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+    try {
+      setLoading(true);
+      setError('');
+      
+      const url = `${API_URL}/materials/project/${id}`;
+      console.log('🔄 Frontend: Fetching from URL:', url);
+      
+      const response = await fetch(url, {
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token') || ''}`
+        },
+      });
+      
+      const data = await parseJsonResponse(response);
+      console.log('📦 Frontend: Full API response:', data);
+      
+      if (response.ok && data.success) {
+        // Combine usage and purchase records for the main list
+        const allRecords = [...(data.usageRecords || []), ...(data.purchaseRecords || [])];
+        setMaterialRecords(allRecords);
+        setTotalMaterialCost(data.totalMaterialCost || 0);
+        console.log('✅ Frontend: State updated with', allRecords.length, 'records');
+      } else {
+        throw new Error(data.message || 'Failed to fetch material records');
+      }
+    } catch (err) {
+      console.error('❌ Frontend: Error fetching material records:', err);
+      setError('Error fetching material records: ' + err.message);
+    } finally {
+      setLoading(false);
     }
-    
-    const data = await response.json();
-    console.log('📦 Frontend: Full API response:', data);
-    
-    if (data.success) {
-      console.log('📊 Frontend: usageRecords:', data.usageRecords);
-      console.log('📊 Frontend: purchaseRecords:', data.purchaseRecords);
-      console.log('📊 Frontend: materialRecords:', data.materialRecords);
-      
-      // Combine usage and purchase records for the main list
-      const allRecords = [...(data.usageRecords || []), ...(data.purchaseRecords || [])];
-      console.log('📊 Frontend: Combined records:', allRecords);
-      
-      setMaterialRecords(allRecords);
-      setTotalMaterialCost(data.totalMaterialCost || 0);
-      
-      console.log('✅ Frontend: State updated with', allRecords.length, 'records');
-    } else {
-      throw new Error(data.message || 'Failed to fetch material records');
-    }
-  } catch (err) {
-    console.error('❌ Frontend: Error fetching material records:', err);
-    setError('Error fetching material records: ' + err.message);
-  } finally {
-    setLoading(false);
-  }
-};
+  };
+
   useEffect(() => {
     fetchMaterialRecords();
   }, [id]);
@@ -149,11 +153,12 @@ const AdminMaterialTrack = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token') || ''}`
         },
         body: JSON.stringify(recordData),
       });
 
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
 
       if (!response.ok || !data.success) {
         throw new Error(data.message || `Failed to add material ${formData.recordType} record`);
@@ -186,7 +191,7 @@ const AdminMaterialTrack = () => {
         description: formData.description,
         date: formData.date,
         supplier: formData.supplier,
-        unitPrice: parseFloat(formData.unitPrice),
+        unitPrice: parseFloat(formData.unitPrice || 0),
         deliveryNote: formData.deliveryNote,
         invoiceNumber: formData.invoiceNumber,
       };
@@ -195,11 +200,12 @@ const AdminMaterialTrack = () => {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('token') || ''}`
         },
         body: JSON.stringify(updatedData),
       });
 
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
 
       if (!response.ok || !data.success) {
         throw new Error(data.message || 'Failed to update material record');
@@ -231,9 +237,12 @@ const AdminMaterialTrack = () => {
 
       const response = await fetch(`${API_URL}/materials/${materialId}`, {
         method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token') || ''}`
+        }
       });
 
-      const data = await response.json();
+      const data = await parseJsonResponse(response);
 
       if (!response.ok || !data.success) {
         throw new Error(data.message || 'Failed to delete material record');
@@ -250,6 +259,7 @@ const AdminMaterialTrack = () => {
       setLoading(false);
     }
   };
+
 
   const resetForm = () => {
     setFormData({

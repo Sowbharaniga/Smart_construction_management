@@ -17,7 +17,7 @@ const projectSchema = new mongoose.Schema({
   imageUrl: { type: String },
   status: { 
     type: String, 
-    enum: ['ongoing', 'finished'], 
+    enum: ['ongoing', 'completed', 'finished', 'pending'], 
     default: 'ongoing' 
   },
   progressUpdates: [{
